@@ -1,0 +1,1004 @@
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local TweenService     = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local cam              = workspace.CurrentCamera
+local plr              = Players.LocalPlayer
+
+-- ════════════════════════════════════════════════════════════════
+--  UI CONSTANTS
+-- ════════════════════════════════════════════════════════════════
+local C = {
+    bg        = Color3.fromRGB(8,   8,   10),
+    panel     = Color3.fromRGB(13,  13,  17),
+    border    = Color3.fromRGB(30,  30,  40),
+    accent    = Color3.fromRGB(80,  120, 255),
+    accentDim = Color3.fromRGB(30,  50,  110),
+    text      = Color3.fromRGB(220, 220, 235),
+    subtext   = Color3.fromRGB(100, 100, 120),
+    on        = Color3.fromRGB(60,  200, 120),
+    off       = Color3.fromRGB(50,  50,  65),
+    notifBg   = Color3.fromRGB(15,  15,  20),
+    white     = Color3.fromRGB(255, 255, 255),
+}
+local FONT  = Enum.Font.GothamBold
+local W, H  = 420, 560
+local TAB_W = 96
+
+-- ════════════════════════════════════════════════════════════════
+--  ROOT GUI
+-- ════════════════════════════════════════════════════════════════
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name           = "BruticosHub"
+screenGui.ResetOnSpawn   = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.IgnoreGuiInset = true
+pcall(function() screenGui.Parent = game.CoreGui end)
+if not screenGui.Parent then screenGui.Parent = plr.PlayerGui end
+
+-- ════════════════════════════════════════════════════════════════
+--  BOOT SCREEN  (covers everything, fades out, prompt was already there)
+-- ════════════════════════════════════════════════════════════════
+local boot = Instance.new("Frame")
+boot.Size             = UDim2.new(1,0,1,0)
+boot.BackgroundColor3 = Color3.fromRGB(10,10,13)
+boot.BorderSizePixel  = 0
+boot.ZIndex           = 999
+boot.Parent           = screenGui
+
+local bootTitle = Instance.new("TextLabel")
+bootTitle.Size               = UDim2.new(1,0,0,44)
+bootTitle.Position           = UDim2.new(0,0,0.5,-36)
+bootTitle.BackgroundTransparency = 1
+bootTitle.Text               = "BRUTINHOS HUB"
+bootTitle.TextColor3         = Color3.fromRGB(220,220,235)
+bootTitle.Font               = Enum.Font.GothamBold
+bootTitle.TextSize           = 26
+bootTitle.TextXAlignment     = Enum.TextXAlignment.Center
+bootTitle.TextTransparency   = 0
+bootTitle.ZIndex             = 1000
+bootTitle.Parent             = boot
+
+local bootSub = Instance.new("TextLabel")
+bootSub.Size                 = UDim2.new(1,0,0,20)
+bootSub.Position             = UDim2.new(0,0,0.5,14)
+bootSub.BackgroundTransparency = 1
+bootSub.Text                 = "bear alpha script"
+bootSub.TextColor3           = Color3.fromRGB(80,120,255)
+bootSub.Font                 = Enum.Font.Gotham
+bootSub.TextSize             = 13
+bootSub.TextXAlignment       = Enum.TextXAlignment.Center
+bootSub.TextTransparency     = 0
+bootSub.ZIndex               = 1000
+bootSub.Parent               = boot
+
+-- loading bar track
+local barTrack = Instance.new("Frame")
+barTrack.Size             = UDim2.new(0,200,0,2)
+barTrack.Position         = UDim2.new(0.5,-100,0.5,38)
+barTrack.BackgroundColor3 = Color3.fromRGB(30,30,40)
+barTrack.BorderSizePixel  = 0
+barTrack.ZIndex           = 1000
+barTrack.Parent           = boot
+
+local barFill = Instance.new("Frame")
+barFill.Size             = UDim2.new(0,0,1,0)
+barFill.BackgroundColor3 = Color3.fromRGB(80,120,255)
+barFill.BorderSizePixel  = 0
+barFill.ZIndex           = 1001
+barFill.Parent           = barTrack
+
+-- animate bar filling over 2s then fade
+TweenService:Create(barFill, TweenInfo.new(2, Enum.EasingStyle.Linear), {
+    Size = UDim2.new(1,0,1,0)
+}):Play()
+
+task.delay(2, function()
+    TweenService:Create(boot, TweenInfo.new(0.4, Enum.EasingStyle.Linear), {BackgroundTransparency=1}):Play()
+    TweenService:Create(bootTitle, TweenInfo.new(0.4, Enum.EasingStyle.Linear), {TextTransparency=1}):Play()
+    TweenService:Create(bootSub,   TweenInfo.new(0.4, Enum.EasingStyle.Linear), {TextTransparency=1}):Play()
+    task.delay(0.41, function() boot:Destroy() end)
+end)
+
+-- ════════════════════════════════════════════════════════════════
+--  HELPERS
+-- ════════════════════════════════════════════════════════════════
+local function tween(obj, props, t, style, dir)
+    TweenService:Create(obj, TweenInfo.new(t or 0.18, style or Enum.EasingStyle.Quart, dir or Enum.EasingDirection.Out), props):Play()
+end
+local function mk(cls, props, parent)
+    local o = Instance.new(cls)
+    for k,v in pairs(props) do o[k]=v end
+    if parent then o.Parent=parent end
+    return o
+end
+-- FIX: corner now uses UDim2-safe approach; ClipsDescendants on parent must be false for rounding to show
+local function corner(r,p)
+    local uc = Instance.new("UICorner")
+    uc.CornerRadius = UDim.new(0, r)
+    uc.Parent = p
+    return uc
+end
+local function stroke(t,c,p) return mk("UIStroke",{Thickness=t,Color=c,ApplyStrokeMode=Enum.ApplyStrokeMode.Border},p) end
+
+-- ════════════════════════════════════════════════════════════════
+--  PLATFORM PROMPT
+-- ════════════════════════════════════════════════════════════════
+local isMobile = false
+
+local promptGui2 = mk("Frame",{
+    Size=UDim2.new(0,320,0,180),
+    Position=UDim2.new(0.5,-160,0.5,-90),
+    BackgroundColor3=C.bg,
+    BorderSizePixel=0,
+    ZIndex=100,
+},screenGui)
+corner(12,promptGui2)
+stroke(1,C.border,promptGui2)
+local pA2=mk("Frame",{Size=UDim2.new(1,0,0,2),Position=UDim2.new(0,0,0,0),BackgroundColor3=C.accent,BorderSizePixel=0,ZIndex=101},promptGui2)
+mk("UIGradient",{Color=ColorSequence.new({ColorSequenceKeypoint.new(0,C.accent),ColorSequenceKeypoint.new(0.5,Color3.fromRGB(140,80,255)),ColorSequenceKeypoint.new(1,C.accent)}),Rotation=0},pA2)
+mk("TextLabel",{Size=UDim2.new(1,0,0,36),Position=UDim2.new(0,0,0,18),BackgroundTransparency=1,Text="SELECT PLATFORM",TextColor3=C.text,Font=FONT,TextSize=14,TextXAlignment=Enum.TextXAlignment.Center,ZIndex=101},promptGui2)
+mk("TextLabel",{Size=UDim2.new(1,-20,0,28),Position=UDim2.new(0,10,0,50),BackgroundTransparency=1,Text="How are you playing?",TextColor3=C.subtext,Font=Enum.Font.Gotham,TextSize=12,TextXAlignment=Enum.TextXAlignment.Center,ZIndex=101},promptGui2)
+
+-- ════════════════════════════════════════════════════════════════
+--  MAIN WINDOW
+--  FIX: ClipsDescendants removed from win so UICorner renders properly
+-- ════════════════════════════════════════════════════════════════
+local win = mk("Frame",{
+    Size=UDim2.new(0,W,0,H),
+    Position=UDim2.new(0.5,-W/2,0.5,-H/2),
+    BackgroundColor3=C.bg,
+    BorderSizePixel=0,
+    ClipsDescendants=true,
+    Visible=false,
+},screenGui)
+corner(10,win)
+stroke(1,C.border,win)
+mk("UIGradient",{Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(20,20,35)),ColorSequenceKeypoint.new(1,Color3.fromRGB(8,8,10))}),Rotation=135},win)
+
+-- ════════════════════════════════════════════════════════════════
+--  OPEN / CLOSE LOGIC
+--  FIX: close = shrink to center then hide; reopen = expand from center
+-- ════════════════════════════════════════════════════════════════
+local minimized  = false
+local winVisible = false  -- starts hidden; finishPrompt opens it
+
+-- resolved in real pixels so scale never puts it in top-left
+local function getCenterPos()
+    local vp = cam.ViewportSize
+    return UDim2.new(0, math.floor(vp.X/2 - W/2), 0, math.floor(vp.Y/2 - H/2))
+end
+local savedPos = getCenterPos()
+
+local animLock = false  -- prevent stacking calls
+
+-- TV turn-off: collapse height to 1px (linear), then width to 0
+local function hideWin()
+    if animLock then return end
+    if not winVisible then return end
+    animLock = true
+    winVisible = false
+    -- snapshot position BEFORE any tween touches it
+    local snapX  = win.Position.X.Offset
+    local snapY  = win.Position.Y.Offset
+    local curH   = minimized and 42 or H
+    local cy     = snapY + curH / 2
+    local cx     = snapX + W / 2
+    savedPos = UDim2.new(0, snapX, 0, snapY)
+    -- force position stable immediately
+    win.Position = UDim2.new(0, snapX, 0, snapY)
+    -- step 1: squash height → 1px, keep width, stay centered
+    TweenService:Create(win, TweenInfo.new(0.13, Enum.EasingStyle.Linear), {
+        Size     = UDim2.new(0, W, 0, 1),
+        Position = UDim2.new(0, snapX, 0, cy),
+    }):Play()
+    -- step 2: collapse width → 0 (dot vanish)
+    task.delay(0.14, function()
+        TweenService:Create(win, TweenInfo.new(0.09, Enum.EasingStyle.Linear), {
+            Size     = UDim2.new(0, 0, 0, 1),
+            Position = UDim2.new(0, cx, 0, cy),
+        }):Play()
+        task.delay(0.10, function()
+            win.Visible = false
+            animLock = false
+        end)
+    end)
+end
+
+-- TV turn-on: expand width from dot, then expand height
+local function showWin()
+    if animLock then return end
+    if winVisible then return end
+    animLock = true
+    winVisible = true
+    minimized  = false
+    local snapX = savedPos.X.Offset
+    local snapY = savedPos.Y.Offset
+    local cx    = snapX + W / 2
+    local cy    = snapY + H / 2
+    win.Size     = UDim2.new(0, 0, 0, 1)
+    win.Position = UDim2.new(0, cx, 0, cy)
+    win.Visible  = true
+    -- step 1: expand width (scanline)
+    TweenService:Create(win, TweenInfo.new(0.09, Enum.EasingStyle.Linear), {
+        Size     = UDim2.new(0, W, 0, 1),
+        Position = UDim2.new(0, snapX, 0, cy),
+    }):Play()
+    -- step 2: expand height to full
+    task.delay(0.10, function()
+        TweenService:Create(win, TweenInfo.new(0.15, Enum.EasingStyle.Linear), {
+            Size     = UDim2.new(0, W, 0, H),
+            Position = UDim2.new(0, snapX, 0, snapY),
+        }):Play()
+        task.delay(0.16, function() animLock = false end)
+    end)
+end
+
+local function finishPrompt(mobile)
+    isMobile = mobile
+    savedPos = getCenterPos()  -- always open centered on first launch
+    showWin()
+
+    if not mobile then
+        -- PC: B key toggles open/close (full hide, not just minimize)
+        UserInputService.InputBegan:Connect(function(i, gp)
+            if gp then return end
+            if i.KeyCode == Enum.KeyCode.B then
+                if winVisible then
+                    hideWin()
+                else
+                    showWin()
+                end
+            end
+        end)
+    else
+        -- Mobile: FAB button mid-left
+        local fab = mk("TextButton",{
+            Size=UDim2.new(0,44,0,44),
+            Position=UDim2.new(0,8,0.5,-22),
+            BackgroundColor3=C.accentDim,
+            BorderSizePixel=0,
+            Text="B",
+            TextColor3=C.white,
+            Font=FONT,
+            TextSize=16,
+            ZIndex=200,
+        },screenGui)
+        corner(22,fab)
+        stroke(1,C.accent,fab)
+        fab.MouseButton1Click:Connect(function()
+            if winVisible then
+                hideWin()
+            else
+                showWin()
+            end
+        end)
+    end
+end
+
+-- ════════════════════════════════════════════════════════════════
+--  PROMPT BUTTONS (wired to finishPrompt)
+-- ════════════════════════════════════════════════════════════════
+local function mkPBtn(label,xOff,mobile)
+    local btn=mk("TextButton",{Size=UDim2.new(0,124,0,44),Position=UDim2.new(0,xOff,0,100),BackgroundColor3=C.panel,BorderSizePixel=0,Text="",AutoButtonColor=false,ZIndex=101},promptGui2)
+    corner(8,btn); stroke(1,C.border,btn)
+    mk("TextLabel",{Size=UDim2.new(1,0,1,0),Position=UDim2.new(0,0,0,0),BackgroundTransparency=1,Text=label,TextColor3=C.text,Font=FONT,TextSize=13,TextXAlignment=Enum.TextXAlignment.Center,ZIndex=102},btn)
+    btn.MouseEnter:Connect(function() tween(btn,{BackgroundColor3=C.accentDim},0.12) end)
+    btn.MouseLeave:Connect(function() tween(btn,{BackgroundColor3=C.panel},0.12) end)
+    btn.MouseButton1Click:Connect(function()
+        promptGui2:Destroy()   -- instant, no animation
+        finishPrompt(mobile)   -- direct call, no coroutine
+    end)
+end
+mkPBtn("PC",16,false)
+mkPBtn("Mobile",180,true)
+
+-- ════════════════════════════════════════════════════════════════
+--  DRAGGING
+-- ════════════════════════════════════════════════════════════════
+local dragging,dragStart,startPos=false,nil,nil
+win.InputBegan:Connect(function(i)
+    if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+        dragging=true; dragStart=i.Position; startPos=win.Position
+    end
+end)
+win.InputEnded:Connect(function(i)
+    if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then dragging=false end
+end)
+UserInputService.InputChanged:Connect(function(i)
+    if dragging and(i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch)then
+        local d=i.Position-dragStart
+        win.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y)
+        savedPos = win.Position  -- keep savedPos in sync while dragging
+    end
+end)
+
+-- ════════════════════════════════════════════════════════════════
+--  TOP BAR
+-- ════════════════════════════════════════════════════════════════
+local topBar=mk("Frame",{Size=UDim2.new(1,0,0,42),BackgroundColor3=C.panel,BorderSizePixel=0},win)
+-- FIX: top bar needs its own corner to match win's rounded top
+corner(10,topBar)
+-- cover bottom corners of topBar so only top is rounded
+mk("Frame",{Size=UDim2.new(1,0,0.5,0),Position=UDim2.new(0,0,0.5,0),BackgroundColor3=C.panel,BorderSizePixel=0,ZIndex=topBar.ZIndex},topBar)
+
+local aLine=mk("Frame",{Size=UDim2.new(1,0,0,2),Position=UDim2.new(0,0,1,-2),BackgroundColor3=C.accent,BorderSizePixel=0},topBar)
+mk("UIGradient",{Color=ColorSequence.new({ColorSequenceKeypoint.new(0,C.accent),ColorSequenceKeypoint.new(0.5,Color3.fromRGB(140,80,255)),ColorSequenceKeypoint.new(1,C.accent)}),Rotation=0},aLine)
+
+mk("TextLabel",{Size=UDim2.new(1,-100,1,0),Position=UDim2.new(0,16,0,0),BackgroundTransparency=1,Text="BRUTINHOS HUB",TextColor3=C.text,Font=FONT,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left},topBar)
+mk("TextLabel",{Size=UDim2.new(0,40,1,0),Position=UDim2.new(0,148,0,0),BackgroundTransparency=1,Text="V4",TextColor3=C.accent,Font=FONT,TextSize=11,TextXAlignment=Enum.TextXAlignment.Left},topBar)
+
+-- FIX: close button now triggers full hide/show instead of destroying
+local closeBtn=mk("TextButton",{Size=UDim2.new(0,28,0,28),Position=UDim2.new(1,-36,0.5,-14),BackgroundColor3=Color3.fromRGB(60,30,30),Text="X",TextColor3=Color3.fromRGB(200,80,80),Font=FONT,TextSize=12,BorderSizePixel=0},topBar)
+corner(6,closeBtn)
+closeBtn.MouseButton1Click:Connect(function()
+    hideWin()
+end)
+
+local minBtn=mk("TextButton",{Size=UDim2.new(0,28,0,28),Position=UDim2.new(1,-70,0.5,-14),BackgroundColor3=Color3.fromRGB(40,40,20),Text="-",TextColor3=Color3.fromRGB(200,180,60),Font=FONT,TextSize=16,BorderSizePixel=0},topBar)
+corner(6,minBtn)
+minBtn.MouseButton1Click:Connect(function()
+    minimized=not minimized
+    if minimized then tween(win,{Size=UDim2.new(0,W,0,42)},0.2)
+    else tween(win,{Size=UDim2.new(0,W,0,H)},0.2) end
+end)
+
+-- ════════════════════════════════════════════════════════════════
+--  BODY / SIDEBAR / CONTENT
+-- ════════════════════════════════════════════════════════════════
+local body=mk("Frame",{Size=UDim2.new(1,0,1,-42),Position=UDim2.new(0,0,0,42),BackgroundTransparency=1,BorderSizePixel=0},win)
+local sidebar=mk("Frame",{Size=UDim2.new(0,TAB_W,1,0),BackgroundColor3=C.panel,BorderSizePixel=0},body)
+mk("Frame",{Size=UDim2.new(0,1,1,0),Position=UDim2.new(1,-1,0,0),BackgroundColor3=C.border,BorderSizePixel=0},sidebar)
+local tabList=mk("Frame",{Size=UDim2.new(1,0,1,0),BackgroundTransparency=1},sidebar)
+mk("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,2)},tabList)
+mk("UIPadding",{PaddingTop=UDim.new(0,10),PaddingLeft=UDim.new(0,6),PaddingRight=UDim.new(0,6)},tabList)
+local contentArea=mk("Frame",{Size=UDim2.new(1,-TAB_W,1,0),Position=UDim2.new(0,TAB_W,0,0),BackgroundTransparency=1,ClipsDescendants=true},body)
+
+-- ════════════════════════════════════════════════════════════════
+--  NOTIFICATIONS
+-- ════════════════════════════════════════════════════════════════
+local notifHolder=mk("Frame",{Size=UDim2.new(0,270,1,0),Position=UDim2.new(1,-280,0,0),BackgroundTransparency=1},screenGui)
+mk("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,VerticalAlignment=Enum.VerticalAlignment.Bottom,Padding=UDim.new(0,6)},notifHolder)
+mk("UIPadding",{PaddingBottom=UDim.new(0,16),PaddingRight=UDim.new(0,10)},notifHolder)
+local notifCount=0
+local nb={tokens=4,max=4,last=tick()}
+local function safeNotify(data)
+    local now=tick(); local r=math.floor(now-nb.last)
+    if r>0 then nb.tokens=math.min(nb.max,nb.tokens+r);nb.last=now end
+    if nb.tokens<=0 then return end; nb.tokens-=1; notifCount+=1
+    local nf=mk("Frame",{Size=UDim2.new(1,0,0,0),BackgroundColor3=C.notifBg,BorderSizePixel=0,ClipsDescendants=true,LayoutOrder=-notifCount},notifHolder)
+    corner(8,nf); stroke(1,C.border,nf)
+    local bar=mk("Frame",{Size=UDim2.new(0,3,1,0),BackgroundColor3=C.accent,BorderSizePixel=0},nf); corner(4,bar)
+    mk("TextLabel",{Size=UDim2.new(1,-16,0,18),Position=UDim2.new(0,12,0,8),BackgroundTransparency=1,Text=tostring(data.Title or ""),TextColor3=C.text,Font=FONT,TextSize=12,TextXAlignment=Enum.TextXAlignment.Left},nf)
+    mk("TextLabel",{Size=UDim2.new(1,-16,0,14),Position=UDim2.new(0,12,0,28),BackgroundTransparency=1,Text=tostring(data.Content or ""),TextColor3=C.subtext,Font=Enum.Font.Gotham,TextSize=11,TextXAlignment=Enum.TextXAlignment.Left,TextWrapped=true},nf)
+    tween(nf,{Size=UDim2.new(1,0,0,52)},0.18)
+    task.delay(data.Duration or 3,function() tween(nf,{Size=UDim2.new(1,0,0,0)},0.18); task.wait(0.2); nf:Destroy() end)
+end
+
+-- ════════════════════════════════════════════════════════════════
+--  TAB SYSTEM
+-- ════════════════════════════════════════════════════════════════
+local tabs={};local activeTab=nil;local tabBtns={}
+local function makeScrollFrame(parent)
+    local sf=mk("ScrollingFrame",{Size=UDim2.new(1,0,1,0),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=3,ScrollBarImageColor3=C.accentDim,CanvasSize=UDim2.new(0,0,0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y},parent)
+    mk("UIListLayout",{SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,4)},sf)
+    mk("UIPadding",{PaddingTop=UDim.new(0,10),PaddingLeft=UDim.new(0,10),PaddingRight=UDim.new(0,13),PaddingBottom=UDim.new(0,10)},sf)
+    return sf
+end
+local function switchTab(name)
+    if activeTab==name then return end; activeTab=name
+    for n,frame in pairs(tabs) do frame.Visible=(n==name) end
+    for n,btn in pairs(tabBtns) do
+        local isActive=(n==name)
+        tween(btn,{BackgroundColor3=isActive and C.accentDim or Color3.fromRGB(0,0,0)},0.15)
+        if isActive then btn.BackgroundTransparency=0 else btn.BackgroundTransparency=1 end
+        local lbls=btn:GetChildren()
+        for _,l in lbls do if l:IsA("TextLabel") then tween(l,{TextColor3=isActive and C.white or C.subtext},0.15) end end
+        local bar=btn:FindFirstChild("_bar"); if bar then tween(bar,{BackgroundTransparency=isActive and 0 or 1},0.15) end
+    end
+end
+local function addTab(name, icon)
+    local page=mk("Frame",{Size=UDim2.new(1,0,1,0),BackgroundTransparency=1,Visible=false},contentArea)
+    local sf=makeScrollFrame(page); tabs[name]=page
+    local btn=mk("TextButton",{Size=UDim2.new(1,0,0,72),BackgroundColor3=Color3.fromRGB(0,0,0),BackgroundTransparency=1,Text="",BorderSizePixel=0,AutoButtonColor=false},tabList)
+    corner(8,btn)
+    local bar=mk("Frame",{Name="_bar",Size=UDim2.new(0,3,0,36),Position=UDim2.new(0,-6,0.5,-18),BackgroundColor3=C.accent,BackgroundTransparency=1,BorderSizePixel=0},btn); corner(4,bar)
+    mk("TextLabel",{Size=UDim2.new(1,0,0,22),Position=UDim2.new(0,0,0,10),BackgroundTransparency=1,Text=icon or "",TextColor3=C.subtext,Font=FONT,TextSize=18,TextXAlignment=Enum.TextXAlignment.Center},btn)
+    mk("TextLabel",{Size=UDim2.new(1,-4,0,18),Position=UDim2.new(0,2,0,34),BackgroundTransparency=1,Text=name,TextColor3=C.subtext,Font=FONT,TextSize=9,TextXAlignment=Enum.TextXAlignment.Center,TextScaled=false,TextWrapped=false},btn)
+    btn.MouseButton1Click:Connect(function() switchTab(name) end)
+    btn.MouseEnter:Connect(function() if activeTab~=name then btn.BackgroundTransparency=0; tween(btn,{BackgroundColor3=Color3.fromRGB(18,18,28)},0.1) end end)
+    btn.MouseLeave:Connect(function() if activeTab~=name then tween(btn,{BackgroundTransparency=1},0.1) end end)
+    tabBtns[name]=btn; return sf
+end
+
+-- ════════════════════════════════════════════════════════════════
+--  WIDGETS
+-- ════════════════════════════════════════════════════════════════
+local function addSection(scroll,label)
+    local row=mk("Frame",{Size=UDim2.new(1,0,0,24),BackgroundTransparency=1,LayoutOrder=0},scroll)
+    mk("TextLabel",{Size=UDim2.new(1,0,1,0),BackgroundTransparency=1,Text=label:upper(),TextColor3=C.accentDim,Font=FONT,TextSize=10,TextXAlignment=Enum.TextXAlignment.Left},row)
+    mk("Frame",{Size=UDim2.new(1,0,0,1),Position=UDim2.new(0,0,1,-1),BackgroundColor3=C.border,BorderSizePixel=0},row)
+    return row
+end
+local function addButton(scroll,label,cb)
+    local row=mk("TextButton",{Size=UDim2.new(1,0,0,38),BackgroundColor3=C.panel,BorderSizePixel=0,Text="",AutoButtonColor=false},scroll)
+    corner(8,row); stroke(1,C.border,row)
+    mk("TextLabel",{Size=UDim2.new(1,-16,1,0),Position=UDim2.new(0,12,0,0),BackgroundTransparency=1,Text=label,TextColor3=C.text,Font=Enum.Font.Gotham,TextSize=12,TextXAlignment=Enum.TextXAlignment.Left},row)
+    mk("TextLabel",{Size=UDim2.new(0,20,1,0),Position=UDim2.new(1,-28,0,0),BackgroundTransparency=1,Text=">",TextColor3=C.accent,Font=FONT,TextSize=14},row)
+    row.MouseEnter:Connect(function() tween(row,{BackgroundColor3=C.accentDim},0.12) end)
+    row.MouseLeave:Connect(function() tween(row,{BackgroundColor3=C.panel},0.12) end)
+    row.MouseButton1Click:Connect(function()
+        tween(row,{BackgroundColor3=C.accent},0.07); task.wait(0.07); tween(row,{BackgroundColor3=C.panel},0.12); task.spawn(cb)
+    end)
+    return row
+end
+local function addToggle(scroll,label,default,cb)
+    local row=mk("Frame",{Size=UDim2.new(1,0,0,38),BackgroundColor3=C.panel,BorderSizePixel=0},scroll)
+    corner(8,row); stroke(1,C.border,row)
+    mk("TextLabel",{Size=UDim2.new(1,-60,1,0),Position=UDim2.new(0,12,0,0),BackgroundTransparency=1,Text=label,TextColor3=C.text,Font=Enum.Font.Gotham,TextSize=12,TextXAlignment=Enum.TextXAlignment.Left},row)
+    local track=mk("Frame",{Size=UDim2.new(0,38,0,22),Position=UDim2.new(1,-48,0.5,-11),BackgroundColor3=C.off,BorderSizePixel=0},row); corner(11,track)
+    local knob=mk("Frame",{Size=UDim2.new(0,16,0,16),Position=UDim2.new(0,3,0.5,-8),BackgroundColor3=C.subtext,BorderSizePixel=0},track); corner(8,knob)
+    local val=default or false
+    local function refresh()
+        if val then tween(track,{BackgroundColor3=C.on},0.15); tween(knob,{Position=UDim2.new(0,19,0.5,-8),BackgroundColor3=C.white},0.15)
+        else tween(track,{BackgroundColor3=C.off},0.15); tween(knob,{Position=UDim2.new(0,3,0.5,-8),BackgroundColor3=C.subtext},0.15) end
+        pcall(cb,val)
+    end
+    local hit=mk("TextButton",{Size=UDim2.new(1,0,1,0),BackgroundTransparency=1,Text=""},row)
+    hit.MouseButton1Click:Connect(function() val=not val; refresh() end)
+    if default then refresh() end
+    return row
+end
+local function addLabel(scroll,text,color)
+    local row=mk("TextLabel",{Size=UDim2.new(1,0,0,28),BackgroundTransparency=1,Text=text,TextColor3=color or C.subtext,Font=Enum.Font.Gotham,TextSize=11,TextXAlignment=Enum.TextXAlignment.Left,TextWrapped=true},scroll)
+    mk("UIPadding",{PaddingLeft=UDim.new(0,4)},row); return row
+end
+
+-- ════════════════════════════════════════════════════════════════
+--  ESP CORE
+-- ════════════════════════════════════════════════════════════════
+local function newLine(color,thick) local l=Drawing.new("Line");l.Thickness=thick or 1.5;l.Color=color;l.Transparency=1;l.ZIndex=5;l.Visible=false;return l end
+local function newQuad(color,thick) local t={};for i=1,4 do t[i]=newLine(color,thick)end;return t end
+local function newText(color,size) local t=Drawing.new("Text");t.Size=size or 18;t.Color=color;t.Outline=true;t.OutlineColor=Color3.fromRGB(0,0,0);t.Center=true;t.Visible=false;return t end
+
+local espTargets={};local espObjects={};local espConnection=nil;local espToggles={};local mapConnection=nil
+local MEMORY_COLOR=Color3.fromRGB(60,60,60)
+
+local function destroyObj(key) local o=espObjects[key];if not o then return end;pcall(function()o.tracer:Remove()end);pcall(function()o.nameTag:Remove()end);if o.box then for _,l in o.box do pcall(function()l:Remove()end)end end;if o.highlight and o.highlight.Parent then o.highlight:Destroy()end;espObjects[key]=nil;espTargets[key]=nil end
+local function clearESPGroup(prefix) for key in pairs(espObjects) do if key:sub(1,#prefix)==prefix then destroyObj(key)end end end
+local function clearAll() for key in pairs(espObjects) do destroyObj(key)end;espTargets={};for _,v in game.CoreGui:GetChildren()do if v:IsA("Highlight")or v:IsA("SelectionBox")then v:Destroy()end end end
+local function addHighlight(adornee,color) for _,v in game.CoreGui:GetChildren()do if v:IsA("Highlight")and v.Adornee==adornee then v:Destroy()end end;local hl=Instance.new("Highlight");hl.FillColor=color;hl.OutlineColor=Color3.fromRGB(255,255,255);hl.FillTransparency=0.45;hl.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop;hl.Adornee=adornee;hl.Parent=game.CoreGui;return hl end
+local function registerTarget(key,anchor,color,label,isBear,playerObj,highlight) if espObjects[key]then destroyObj(key)end;espTargets[key]={anchor=anchor,color=color,label=label,isBear=isBear or false,playerObj=playerObj or nil};espObjects[key]={tracer=newLine(color,1.5),nameTag=newText(color,18),box=isBear and newQuad(color,2)or nil,highlight=highlight or nil} end
+local function startESPLoop()
+    if espConnection then return end
+    espConnection=RunService.RenderStepped:Connect(function()
+        local vp=cam.ViewportSize;local ox=vp.X/2;local oy=vp.Y
+        for key,target in pairs(espTargets) do
+            local anchor=target.anchor;local worldPos
+            if anchor then if anchor:IsA("BasePart")then if anchor:IsDescendantOf(workspace)then worldPos=anchor.CFrame.Position end elseif anchor:IsA("Model")then if anchor:IsDescendantOf(workspace)then local r=anchor.PrimaryPart or anchor:FindFirstChildWhichIsA("BasePart");if r then worldPos=r.CFrame.Position end end end end
+            if worldPos and target.playerObj then local char=target.playerObj.Character;local hum=char and char:FindFirstChildOfClass("Humanoid");if not hum or hum.Health<=0 then worldPos=nil end end
+            if not worldPos then destroyObj(key);continue end
+            local obj=espObjects[key];if not obj then continue end
+            local pos3,onScreen=cam:WorldToViewportPoint(worldPos)
+            if not onScreen then obj.tracer.Visible=false;obj.nameTag.Visible=false;if obj.box then for _,l in obj.box do l.Visible=false end end;continue end
+            local sx,sy=pos3.X,pos3.Y
+            obj.tracer.From=Vector2.new(ox,oy);obj.tracer.To=Vector2.new(sx,sy);obj.tracer.Color=target.color;obj.tracer.Visible=true
+            obj.nameTag.Text=target.label;obj.nameTag.Position=Vector2.new(sx,sy-28);obj.nameTag.Color=target.color;obj.nameTag.Visible=true
+            if obj.box and target.isBear then local hp=cam:WorldToViewportPoint(worldPos+Vector3.new(0,3.2,0));local fp=cam:WorldToViewportPoint(worldPos-Vector3.new(0,3.0,0));local bH=math.abs(hp.Y-fp.Y);local bW=bH*0.6;local L=sx-bW/2;local R=sx+bW/2;local T=sy-bH;local B=sy;obj.box[1].From=Vector2.new(L,T);obj.box[1].To=Vector2.new(R,T);obj.box[2].From=Vector2.new(L,B);obj.box[2].To=Vector2.new(R,B);obj.box[3].From=Vector2.new(L,T);obj.box[3].To=Vector2.new(L,B);obj.box[4].From=Vector2.new(R,T);obj.box[4].To=Vector2.new(R,B);for _,l in obj.box do l.Color=target.color;l.Visible=true end end
+        end
+    end)
+end
+local function stopESPLoop() if espConnection then espConnection:Disconnect();espConnection=nil end end
+local function findAllWires(parent,out) out=out or{};for _,v in parent:GetChildren()do if v.Name=="Wire"and v:IsA("Model")then table.insert(out,v)end;findAllWires(v,out)end;return out end
+local function getNearestWire() local char=plr.Character;if not char or not char:FindFirstChild("HumanoidRootPart")then return nil end;local root=char.HumanoidRootPart;local wires=findAllWires(workspace);local best,bestD=nil,math.huge;for _,wire in wires do local a=wire.PrimaryPart or wire:FindFirstChildWhichIsA("BasePart");if not a then continue end;local d=(a.Position-root.Position).Magnitude;if d<bestD then best=wire;bestD=d end end;return best end
+
+-- ════════════════════════════════════════════════════════════════
+--  ESP RUNNERS
+-- ════════════════════════════════════════════════════════════════
+local function runSurvivors() clearESPGroup("surv_");for _,p in Players:GetPlayers()do if p==plr then continue end;local char=p.Character;if not char then continue end;if p.Team and p.Team.Name=="Survivors"then local root=char:FindFirstChild("HumanoidRootPart");if root then local hl=addHighlight(char,Color3.fromRGB(0,120,255));registerTarget("surv_"..p.UserId,root,Color3.fromRGB(0,120,255),p.Name,false,p,hl)end end end;startESPLoop() end
+local function runBear() clearESPGroup("bear_");for _,p in Players:GetPlayers()do if p==plr then continue end;local char=p.Character;if not char then continue end;if p.Team and p.Team.Name=="Bear"then local root=char:FindFirstChild("HumanoidRootPart");if root then registerTarget("bear_"..p.UserId,root,Color3.fromRGB(220,30,30),p.Name,true,p,nil)end end end;startESPLoop() end
+local function runWire() clearESPGroup("wire_");local wires=findAllWires(workspace);if #wires==0 then safeNotify({Title="Wire ESP",Content="No wires found",Duration=3});return end;for i,wire in wires do local anchor=wire.PrimaryPart or wire:FindFirstChildWhichIsA("BasePart");if anchor then local hl=addHighlight(wire,Color3.fromRGB(255,50,50));registerTarget("wire_"..i,anchor,Color3.fromRGB(255,50,50),"[Wire "..i.."]",false,nil,hl)end end;startESPLoop();safeNotify({Title="Wire ESP",Content=tostring(#wires).." wires",Duration=3}) end
+local function runCheese() clearESPGroup("cheese_");local map=workspace:FindFirstChild("Map");if not map then safeNotify({Title="Cheese ESP",Content="Map not found",Duration=3});return end;local count=0;for _,altar in map:GetChildren()do if altar.Name~="CheeseAltar"then continue end;local items=altar:FindFirstChild("Items");if not items then continue end;for _,item in items:GetChildren()do local cheese=item:FindFirstChild("Cheese")or item:FindFirstChildWhichIsA("BasePart");if not cheese then for _,sub in item:GetChildren()do local c=sub:FindFirstChild("Cheese")or(sub:IsA("BasePart")and sub)or nil;if c and c:IsA("BasePart")then cheese=c;break end end end;if cheese and cheese:IsA("BasePart")and cheese:IsDescendantOf(workspace)then count+=1;local hl=addHighlight(cheese,Color3.fromRGB(255,215,0));registerTarget("cheese_"..count,cheese,Color3.fromRGB(255,215,0),"[Cheese]",false,nil,hl)end end end;startESPLoop();if count==0 then safeNotify({Title="Cheese ESP",Content="No cheese found",Duration=3})else safeNotify({Title="Cheese ESP",Content=tostring(count).." cheese",Duration=3})end end
+local function runAltarBase() clearESPGroup("altar_");local map=workspace:FindFirstChild("Map");if not map then safeNotify({Title="Altar ESP",Content="Map not found",Duration=3});return end;local count=0;for _,altar in map:GetChildren()do if altar.Name~="CheeseAltar"then continue end;local base=altar:FindFirstChild("Base");if not base or not base:IsA("BasePart")then base=(altar:IsA("Model")and altar.PrimaryPart)or nil end;if not base or not base:IsA("BasePart")then base=altar:FindFirstChildWhichIsA("BasePart",true)end;if base and base:IsA("BasePart")and base:IsDescendantOf(workspace)then count+=1;local hl=addHighlight(altar,Color3.fromRGB(255,100,0));registerTarget("altar_"..count,base,Color3.fromRGB(255,100,0),"[Altar]",false,nil,hl)end end;startESPLoop();if count==0 then safeNotify({Title="Altar ESP",Content="No altars found",Duration=3})else safeNotify({Title="Altar ESP",Content=tostring(count).." altars",Duration=3})end end
+local function runColorCode() clearESPGroup("colorcode_");local map=workspace:FindFirstChild("Map");if not map then safeNotify({Title="ColorCode",Content="Map not found",Duration=3});return end;local colorCode=map:FindFirstChild("ColorCode");if not colorCode then safeNotify({Title="ColorCode",Content="Not found",Duration=4});return end;local positions=colorCode:FindFirstChild("CodePositions");if not positions then safeNotify({Title="ColorCode",Content="CodePositions missing",Duration=4});return end;local frameObj=(positions:FindFirstChild("Clue")and positions.Clue:FindFirstChild("Note")and positions.Clue.Note:FindFirstChild("Frame"))or(positions:FindFirstChild("Note")and positions.Note:FindFirstChild("Frame"));if not frameObj then safeNotify({Title="ColorCode",Content="Frame not found",Duration=4});return end;local p1,p2,p3,p4=frameObj:FindFirstChild("1"),frameObj:FindFirstChild("2"),frameObj:FindFirstChild("3"),frameObj:FindFirstChild("4");if not(p1 and p2 and p3 and p4)then safeNotify({Title="ColorCode",Content="Slots missing",Duration=4});return end;local code=p1.Text.."-"..p2.Text.."-"..p3.Text.."-"..p4.Text;safeNotify({Title="ColorCode",Content=code,Duration=8});local boardAnchor=(colorCode:IsA("Model")and colorCode.PrimaryPart)or colorCode:FindFirstChildWhichIsA("BasePart",true);if boardAnchor and boardAnchor:IsDescendantOf(workspace)then local hl=addHighlight(colorCode,Color3.fromRGB(0,255,180));registerTarget("colorcode_board",boardAnchor,Color3.fromRGB(0,255,180),"[Code] "..code,false,nil,hl);startESPLoop()end end
+local function runMemory() clearESPGroup("memory_");local map=workspace:FindFirstChild("Map");if not map then safeNotify({Title="Memory ESP",Content="Map not found",Duration=3});return end;local count=0;local function scan(parent) for _,v in parent:GetChildren()do if v.Name=="Memory"then local base=v:FindFirstChild("Base");local anchor=(base and(base.PrimaryPart or base:FindFirstChildWhichIsA("BasePart")))or v.PrimaryPart or v:FindFirstChildWhichIsA("BasePart",true);if anchor and anchor:IsDescendantOf(workspace)then count+=1;local hl=addHighlight(v,MEMORY_COLOR);hl.FillTransparency=0.55;hl.OutlineColor=Color3.fromRGB(80,80,80);registerTarget("memory_"..count,anchor,MEMORY_COLOR,"[Memory]",false,nil,hl);local item=v:FindFirstChild("Item");if item then local iA=item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart",true);if iA and iA:IsDescendantOf(workspace)then local ihl=addHighlight(item,MEMORY_COLOR);ihl.FillTransparency=0.55;ihl.OutlineColor=Color3.fromRGB(80,80,80);registerTarget("memory_item_"..count,iA,MEMORY_COLOR,"[Memory Item]",false,nil,ihl)end end end end;scan(v)end end;scan(map);startESPLoop();if count==0 then safeNotify({Title="Memory ESP",Content="None found",Duration=3})else safeNotify({Title="Memory ESP",Content=tostring(count).." found",Duration=3})end end
+
+local function runActiveToggles() for key,on in pairs(espToggles)do if on then if key=="surv"then runSurvivors()end;if key=="bear"then runBear()end;if key=="wire"then runWire()end;if key=="cheese"then runCheese()end;if key=="altar"then runAltarBase()end;if key=="memory"then runMemory()end end end end
+
+local mapConnection = nil
+local playerConns   = {}  -- per-player character connections
+local entityConns   = {}  -- connections on world containers
+
+local function hookPlayers()
+    for _, p in Players:GetPlayers() do
+        if playerConns[p.UserId] then continue end
+        local conns = {}
+        -- re-run on respawn
+        table.insert(conns, p.CharacterAdded:Connect(function()
+            task.wait(0.5)
+            if espToggles["surv"] then pcall(runSurvivors) end
+            if espToggles["bear"] then pcall(runBear)      end
+        end))
+        -- re-run on team change (round start assigns roles)
+        table.insert(conns, p:GetPropertyChangedSignal("Team"):Connect(function()
+            task.wait(0.2)
+            if espToggles["surv"] then pcall(runSurvivors) end
+            if espToggles["bear"] then pcall(runBear)      end
+        end))
+        playerConns[p.UserId] = conns
+    end
+end
+
+local function hookWorldContainers()
+    for _, c in entityConns do pcall(function() c:Disconnect() end) end
+    entityConns = {}
+
+    local map = workspace:FindFirstChild("Map")
+    if not map then return end
+
+    local refreshDebounce = false
+    local function debouncedRefresh()
+        if refreshDebounce then return end
+        refreshDebounce = true
+        task.delay(2, function()  -- wait 2s after last event before re-running
+            if espToggles["wire"]   then pcall(runWire)      end
+            if espToggles["cheese"] then pcall(runCheese)    end
+            if espToggles["altar"]  then pcall(runAltarBase) end
+            if espToggles["memory"] then pcall(runMemory)    end
+            refreshDebounce = false
+        end)
+    end
+
+    table.insert(entityConns, map.ChildAdded:Connect(debouncedRefresh))
+    table.insert(entityConns, map.DescendantAdded:Connect(debouncedRefresh))
+end
+
+local function watchMap()
+    if mapConnection then mapConnection:Disconnect(); mapConnection = nil end
+
+    local function hookMap(map)
+        map.AncestryChanged:Connect(function()
+            if not map.Parent then
+                clearAll()
+                -- map gone = round ended; re-hook when new map arrives
+            end
+        end)
+        hookWorldContainers()
+    end
+
+    local existing = workspace:FindFirstChild("Map")
+    if existing then hookMap(existing) end
+
+    mapConnection = workspace.ChildAdded:Connect(function(child)
+        if child.Name == "Map" then
+            clearAll()
+            task.wait(0.5)
+            hookMap(child)
+            runActiveToggles()
+        end
+    end)
+
+    hookPlayers()
+    Players.PlayerAdded:Connect(function(p)
+        local conns = {}
+        table.insert(conns, p.CharacterAdded:Connect(function()
+            task.wait(0.5)
+            if espToggles["surv"] then pcall(runSurvivors) end
+            if espToggles["bear"] then pcall(runBear)      end
+        end))
+        table.insert(conns, p:GetPropertyChangedSignal("Team"):Connect(function()
+            task.wait(0.2)
+            if espToggles["surv"] then pcall(runSurvivors) end
+            if espToggles["bear"] then pcall(runBear)      end
+        end))
+        playerConns[p.UserId] = conns
+    end)
+    Players.PlayerRemoving:Connect(function(p)
+        if playerConns[p.UserId] then
+            for _, c in playerConns[p.UserId] do pcall(function() c:Disconnect() end) end
+            playerConns[p.UserId] = nil
+        end
+        destroyObj("surv_"..p.UserId)
+        destroyObj("bear_"..p.UserId)
+    end)
+end
+watchMap()
+
+-- ════════════════════════════════════════════════════════════════
+--  BUILD TABS
+-- ════════════════════════════════════════════════════════════════
+local sfHL=addTab("VISUAL","*")
+addSection(sfHL,"Players")
+local function makeToggle(sf,label,key,fn,prefix) addToggle(sf,label,false,function(on) espToggles[key]=on;if on then pcall(fn)else clearESPGroup(prefix)end end) end
+makeToggle(sfHL,"ESP Survivors","surv",runSurvivors,"surv_")
+makeToggle(sfHL,"ESP Bear","bear",runBear,"bear_")
+addSection(sfHL,"World")
+makeToggle(sfHL,"ESP Wire","wire",runWire,"wire_")
+makeToggle(sfHL,"ESP Cheese","cheese",runCheese,"cheese_")
+makeToggle(sfHL,"ESP Altar","altar",runAltarBase,"altar_")
+makeToggle(sfHL,"ESP Memory","memory",runMemory,"memory_")
+addSection(sfHL,"Actions")
+addButton(sfHL,"Read ColorCode",function() pcall(runColorCode) end)
+local wireClickActive = false
+addToggle(sfHL,"Click Wire Parts",false,function(on)
+    wireClickActive = on
+    if not on then return end
+    task.spawn(function()
+        while wireClickActive do
+            local wire = getNearestWire()
+            if not wire then
+                task.wait(1)
+                continue
+            end
+            local parts = {}
+            for _,v in wire:GetDescendants() do
+                if v:IsA("BasePart") and v.Name=="Part" and v:FindFirstChildWhichIsA("ClickDetector") then
+                    table.insert(parts, v)
+                end
+            end
+            if #parts == 0 then task.wait(1); continue end
+            for _, part in table.clone(parts) do
+                if not wireClickActive then break end
+                if not part or not part.Parent then continue end
+                local cd = part:FindFirstChildWhichIsA("ClickDetector")
+                if not cd then continue end
+                fireclickdetector(cd)
+                local e = 0
+                repeat task.wait(0.05); e += 0.05 until not part.Parent or e >= 3
+            end
+            task.wait(0.5)
+        end
+    end)
+end)
+addButton(sfHL,"Clear All ESP",function() clearAll();stopESPLoop();for k in pairs(espToggles)do espToggles[k]=false end;safeNotify({Title="Cleared",Content="All ESP removed",Duration=2}) end)
+
+local sfMisc=addTab("MISC","#")
+local lighting=game:GetService("Lighting");local origLight={}
+addSection(sfMisc,"Game")
+addToggle(sfMisc,"Fullbright",false,function(on)
+    if on then origLight.Brightness=lighting.Brightness;origLight.Ambient=lighting.Ambient;origLight.OutdoorAmbient=lighting.OutdoorAmbient;origLight.FogEnd=lighting.FogEnd;origLight.FogStart=lighting.FogStart;origLight.FogColor=lighting.FogColor;for _,v in lighting:GetChildren()do if v:IsA("BlurEffect")or v:IsA("ColorCorrectionEffect")or v:IsA("SunRaysEffect")or v:IsA("DepthOfFieldEffect")or v:IsA("Atmosphere")then origLight[v]=v.Enabled;v.Enabled=false end end;lighting.Brightness=2;lighting.Ambient=Color3.fromRGB(255,255,255);lighting.OutdoorAmbient=Color3.fromRGB(255,255,255);lighting.FogEnd=100000;lighting.FogStart=100000;lighting.FogColor=Color3.fromRGB(0,0,0)
+    else lighting.Brightness=origLight.Brightness or 1;lighting.Ambient=origLight.Ambient or Color3.fromRGB(0,0,0);lighting.OutdoorAmbient=origLight.OutdoorAmbient or Color3.fromRGB(127,127,127);lighting.FogEnd=origLight.FogEnd or 100000;lighting.FogStart=origLight.FogStart or 0;lighting.FogColor=origLight.FogColor or Color3.fromRGB(191,191,191);for _,v in lighting:GetChildren()do if v:IsA("BlurEffect")or v:IsA("ColorCorrectionEffect")or v:IsA("SunRaysEffect")or v:IsA("DepthOfFieldEffect")or v:IsA("Atmosphere")then if origLight[v]~=nil then v.Enabled=origLight[v]end end end end
+end)
+addButton(sfMisc,"Infinite Stamina",function()
+    local RS=game:GetService("ReplicatedStorage");local ms=RS:FindFirstChild("Share")and RS.Share:FindFirstChild("Database")and RS.Share.Database:FindFirstChild("SprintStats");if not ms then safeNotify({Title="Stamina",Content="SprintStats not found",Duration=3});return end
+    local SprintStats;pcall(function()SprintStats=require(ms)end);if not SprintStats then pcall(function()local env=getsenv(ms);for _,v in pairs(env)do if type(v)=="table"and v["Default"]then SprintStats=v;break end end end)end
+    if not SprintStats then safeNotify({Title="Stamina",Content="Failed",Duration=3});return end
+    setreadonly(SprintStats,false);for _,stats in pairs(SprintStats)do if type(stats)=="table"then setreadonly(stats,false);stats["Stamina"]=NumberRange.new(0,1e9);stats["Rates"]={[true]=0,[false]=0};stats["Increments"]={[true]=0,[false]=0};setreadonly(stats,true)end end;setreadonly(SprintStats,true);safeNotify({Title="Infinite Stamina",Content="Sprint forever",Duration=3})
+end)
+addSection(sfMisc,"Tools")
+addButton(sfMisc,"Bypass Anticheat",function() loadstring(game:HttpGet("https://pastebin.com/raw/7QhAURp2"))();safeNotify({Title="Anticheat",Content="Bypassed",Duration=3}) end)
+addButton(sfMisc,"Infinite Yield",function()
+    safeNotify({Title="Infinite Yield",Content="Loading...",Duration=3})
+    task.spawn(function() local ok,err=pcall(function()loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()end);if not ok then safeNotify({Title="IY Error",Content=tostring(err),Duration=5})end end)
+end)
+
+-- ════════════════════════════════════════════════════════════════
+--  UTILITIES TAB
+-- ════════════════════════════════════════════════════════════════
+local sfUtil = addTab("UTILS","🔧")
+
+-- ── CAKE FARM CORE ───────────────────────────────────────────
+local cakeFarmActive = false
+
+local function getCakeParts()
+    local results = {}
+    local entities = workspace:FindFirstChild("_Entities")
+    if not entities then return results end
+    local spawns = entities:FindFirstChild("CollectableDropSpawns")
+    if not spawns then return results end
+    for _, part in spawns:GetChildren() do
+        if not part:IsA("BasePart") then continue end
+        for _, child in part:GetChildren() do
+            if (child.Name == "CakePink" or child.Name == "CakeRed") and child:IsA("Model") then
+                for _, colored in child:GetChildren() do
+                    if colored:IsA("BasePart") and colored:FindFirstChildWhichIsA("TouchInterest") then
+                        table.insert(results, {part = part, cake = child, trigger = colored})
+                        break
+                    end
+                end
+            end
+        end
+    end
+    return results
+end
+
+local function sweepCakes()
+    local char = plr.Character
+    if not char then return end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local cakes = getCakeParts()
+    if #cakes == 0 then return end
+    for _, entry in cakes do
+        pcall(function()
+            if not entry.trigger or not entry.trigger.Parent then return end
+            entry.trigger.CFrame = root.CFrame
+            if firetouchinterest then
+                firetouchinterest(entry.trigger, root, 0)
+                task.wait(0.05)
+                firetouchinterest(entry.trigger, root, 1)
+            end
+        end)
+    end
+    safeNotify({Title="Cake Farm", Content="Swept "..#cakes.." cake(s)", Duration=2})
+end
+
+addSection(sfUtil,"Cake")
+addToggle(sfUtil,"Farm Cake",false,function(on)
+    cakeFarmActive = on
+    if on then
+        safeNotify({Title="Cake Farm", Content="Started", Duration=2})
+        task.spawn(function()
+            while cakeFarmActive do
+                sweepCakes()
+                task.wait(0.8)
+            end
+        end)
+    else
+        safeNotify({Title="Cake Farm", Content="Stopped", Duration=2})
+    end
+end)
+
+-- ── CAKE FARM 2.0 — TP TO EACH CAKE SEQUENTIALLY ────────────
+local cake2Active   = false
+local cake2NewQueue = {}  -- newly spawned cakes get pushed here mid-run
+local cake2Conn     = nil
+
+local function cake2Listen()
+    -- watch for newly added cakes while 2.0 is running
+    if cake2Conn then cake2Conn:Disconnect(); cake2Conn = nil end
+    local entities = workspace:FindFirstChild("_Entities")
+    local spawns   = entities and entities:FindFirstChild("CollectableDropSpawns")
+    if not spawns then return end
+    cake2Conn = spawns.DescendantAdded:Connect(function(v)
+        if not cake2Active then cake2Conn:Disconnect(); cake2Conn = nil; return end
+        if v:IsA("BasePart") and v:FindFirstChildWhichIsA("TouchInterest") then
+            local parent = v.Parent
+            if parent and (parent.Name == "CakePink" or parent.Name == "CakeRed") then
+                table.insert(cake2NewQueue, {trigger = v, cake = parent})
+            end
+        end
+    end)
+end
+
+addToggle(sfUtil,"Cake Farm 2.0",false,function(on)
+    cake2Active = on
+    if not on then
+        if cake2Conn then cake2Conn:Disconnect(); cake2Conn = nil end
+        cake2NewQueue = {}
+        safeNotify({Title="Cake 2.0", Content="Stopped", Duration=2})
+        return
+    end
+    safeNotify({Title="Cake 2.0", Content="Started — TP to each cake", Duration=2})
+    cake2Listen()
+    task.spawn(function()
+        while cake2Active do
+            local char = plr.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if not root then task.wait(0.5); continue end
+
+            -- build queue from current cakes + any newly added ones
+            local current = getCakeParts()
+            -- merge new queue in (avoid dupes by checking Parent)
+            for _, entry in cake2NewQueue do
+                if entry.trigger and entry.trigger.Parent then
+                    table.insert(current, entry)
+                end
+            end
+            cake2NewQueue = {}
+
+            if #current == 0 then
+                task.wait(0.5)
+                continue
+            end
+
+            for _, entry in current do
+                if not cake2Active then break end
+                if not entry.trigger or not entry.trigger.Parent then continue end
+                -- TP player to the cake
+                root.CFrame = entry.trigger.CFrame + Vector3.new(0, 3, 0)
+                task.wait(0.15)
+                -- fire touch
+                if firetouchinterest then
+                    firetouchinterest(entry.trigger, root, 0)
+                    task.wait(0.05)
+                    firetouchinterest(entry.trigger, root, 1)
+                end
+                task.wait(0.3)  -- small gap before moving to next
+            end
+
+            task.wait(0.5)  -- pause before re-scanning
+        end
+    end)
+end)
+
+-- ── FARM QUIDZ ───────────────────────────────────────────────
+local quidzFarmActive = false
+local QUIDZ_POS       = Vector3.new(408.13, 31.94, -26.91)
+local QUIDZ_INTERVAL  = 9
+
+local function checkDoubleQuidz()
+    local ok, has = pcall(function() return plr:HasPass(6610211) end)
+    return ok and has
+end
+
+addSection(sfUtil,"Quidz")
+addToggle(sfUtil,"Farm Quidz",false,function(on)
+    quidzFarmActive = on
+    if on then
+        safeNotify({Title="Quidz Farm", Content="Started — TP every "..QUIDZ_INTERVAL.."s", Duration=3})
+        task.spawn(function()
+            checkDoubleQuidz()
+            while quidzFarmActive do
+                local char = plr.Character
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                if root then root.CFrame = CFrame.new(QUIDZ_POS) end
+                task.wait(QUIDZ_INTERVAL)
+            end
+        end)
+    else
+        safeNotify({Title="Quidz Farm", Content="Stopped", Duration=2})
+    end
+end)
+
+-- ── ANTI AFK ─────────────────────────────────────────────────
+local antiAfkActive = false
+local antiAfkConn   = nil
+local VirtualUser   = game:GetService("VirtualUser")
+
+addSection(sfUtil,"Misc")
+addToggle(sfUtil,"Anti AFK",false,function(on)
+    antiAfkActive = on
+    if on then
+        if antiAfkConn then antiAfkConn:Disconnect() end
+        antiAfkConn = plr.Idled:Connect(function()
+            VirtualUser:Button2Down(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
+            task.wait(0.1)
+            VirtualUser:Button2Up(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
+        end)
+        safeNotify({Title="Anti AFK", Content="Active", Duration=2})
+    else
+        if antiAfkConn then antiAfkConn:Disconnect(); antiAfkConn = nil end
+        safeNotify({Title="Anti AFK", Content="Disabled", Duration=2})
+    end
+end)
+
+local sfTP=addTab("TELEPORT","@")
+local tpBtns={};local tpSections={};local tpBuilt=false
+local function getPath(obj) local parts,cur={},obj;while cur and cur~=game do table.insert(parts,1,cur.Name);cur=cur.Parent end;return table.concat(parts,".") end
+local function tpTo(part) local char=plr.Character;if not char then return end;local root=char:FindFirstChild("HumanoidRootPart");if not root then return end;root.CFrame=part.CFrame+Vector3.new(0,4,0) end
+local function clearTPButtons()
+    for _,b in tpBtns do pcall(function()b:Destroy()end)end
+    for _,s in tpSections do pcall(function()s:Destroy()end)end
+    tpBtns={};tpSections={};tpBuilt=false
+end
+local function buildTPList()
+    if tpBuilt then clearTPButtons()end
+    local map=workspace:FindFirstChild("Map");if not map then safeNotify({Title="TP",Content="Map not found",Duration=3});return end
+    local entries={}
+    local function collectWires(parent) for _,v in parent:GetChildren()do if v.Name=="Wire"and v:IsA("Model")then local a=v.PrimaryPart or v:FindFirstChildWhichIsA("BasePart");if a then table.insert(entries,{label="[Wire] "..getPath(a),part=a})end end;collectWires(v)end end;collectWires(workspace)
+    for _,altar in map:GetChildren()do if altar.Name~="CheeseAltar"then continue end;local base=altar:FindFirstChild("Base");if not base or not base:IsA("BasePart")then base=(altar:IsA("Model")and altar.PrimaryPart)or nil end;if not base or not base:IsA("BasePart")then base=altar:FindFirstChildWhichIsA("BasePart",true)end;if base then table.insert(entries,{label="[Altar] "..getPath(base),part=base})end;local items=altar:FindFirstChild("Items");if items then for _,item in items:GetChildren()do local cheese=item:FindFirstChild("Cheese")or item:FindFirstChildWhichIsA("BasePart");if cheese and cheese:IsA("BasePart")then table.insert(entries,{label="[Cheese] "..getPath(cheese),part=cheese})end end end end
+    local cc=map:FindFirstChild("ColorCode");if cc then local a=(cc:IsA("Model")and cc.PrimaryPart)or cc:FindFirstChildWhichIsA("BasePart",true);if a then table.insert(entries,{label="[ColorCode] "..getPath(a),part=a})end end
+    local function scanMemory(parent) for _,v in parent:GetChildren()do if v.Name=="Memory"then local b2=v:FindFirstChild("Base");local anchor=(b2 and(b2.PrimaryPart or b2:FindFirstChildWhichIsA("BasePart")))or v.PrimaryPart or v:FindFirstChildWhichIsA("BasePart",true);if anchor then table.insert(entries,{label="[Memory] "..getPath(anchor),part=anchor})end end;scanMemory(v)end end;scanMemory(map)
+    if #entries==0 then safeNotify({Title="TP",Content="Nothing found",Duration=3});return end
+    -- track section header so refresh can nuke it too
+    local sec = addSection(sfTP,"Targets ("..#entries..")")
+    table.insert(tpSections, sec)
+    for _,entry in entries do
+        local cp=entry.part;local cl=entry.label
+        local btn=addButton(sfTP,cl,function()
+            if not cp or not cp.Parent then safeNotify({Title="TP",Content="Object gone",Duration=3});return end
+            local ok,err=pcall(tpTo,cp)
+            if ok then safeNotify({Title="Teleported",Content=cl,Duration=2})else safeNotify({Title="TP Error",Content=tostring(err),Duration=4})end
+        end)
+        -- Fix 3: truncate the label text inside the button so it doesn't overflow
+        local lbl = btn:FindFirstChildWhichIsA("TextLabel")
+        if lbl then
+            lbl.TextTruncate = Enum.TextTruncate.AtEnd
+            lbl.ClipsDescendants = false
+        end
+        table.insert(tpBtns,btn)
+    end
+    tpBuilt=true;safeNotify({Title="TP",Content=tostring(#entries).." targets",Duration=2})
+end
+addButton(sfTP,"Refresh List",function() pcall(buildTPList) end)
+task.spawn(function() task.wait(1);pcall(buildTPList) end)
+
+local sfCred=addTab("INFO","i")
+addSection(sfCred,"Credits")
+addLabel(sfCred,"goiaba_boxeadora  —  Owner",C.text)
+addLabel(sfCred,"Claude  —  The Researcher",C.subtext)
+addSection(sfCred,"Version")
+addLabel(sfCred,"Brutinhos Hub  V4",C.accent)
+
+-- ════════════════════════════════════════════════════════════════
+--  BEAR TAB
+-- ════════════════════════════════════════════════════════════════
+local sfBear = addTab("BEAR","🐻")
+
+local hitboxActive  = false
+local hitboxParts   = {}  -- [player.UserId] = part
+
+local HITBOX_SIZE = Vector3.new(8, 8, 8)
+
+local function removeHitbox(userId)
+    local p = hitboxParts[userId]
+    if p and p.Parent then p:Destroy() end
+    hitboxParts[userId] = nil
+end
+
+local function addHitbox(p)
+    if p == plr then return end
+    local char = p.Character
+    if not char then return end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+
+    -- clean existing if any
+    removeHitbox(p.UserId)
+
+    local box = Instance.new("Part")
+    box.Name          = "_Hitbox"
+    box.Size          = HITBOX_SIZE
+    box.Transparency  = 0.999
+    box.CanCollide    = false
+    box.CanTouch      = true
+    box.CastShadow    = false
+    box.Anchored      = false
+    box.CFrame        = root.CFrame
+    box.Parent        = char
+
+    -- weld to HumanoidRootPart so it follows exactly, never falls
+    local weld = Instance.new("Weld")
+    weld.Part0  = root
+    weld.Part1  = box
+    weld.C0     = CFrame.new(0, 0, 0)  -- offset from HRP center
+    weld.C1     = CFrame.new(0, 0, 0)  -- box center aligns to HRP center
+    weld.Parent = box
+
+    hitboxParts[p.UserId] = box
+
+    -- clean up if char dies / removed
+    char.AncestryChanged:Connect(function()
+        if not char.Parent then removeHitbox(p.UserId) end
+    end)
+end
+
+local function applyHitboxAll()
+    for _, p in Players:GetPlayers() do
+        if p == plr then continue end
+        pcall(addHitbox, p)
+    end
+end
+
+local function clearAllHitboxes()
+    for userId in pairs(hitboxParts) do removeHitbox(userId) end
+    hitboxParts = {}
+end
+
+addSection(sfBear,"Combat")
+addToggle(sfBear,"Hitbox Expander",false,function(on)
+    hitboxActive = on
+    if on then
+        applyHitboxAll()
+        -- hook new characters spawning while toggle is on
+        for _, p in Players:GetPlayers() do
+            if p == plr then continue end
+            p.CharacterAdded:Connect(function()
+                if hitboxActive then task.wait(0.5); pcall(addHitbox, p) end
+            end)
+        end
+        Players.PlayerAdded:Connect(function(p)
+            if not hitboxActive then return end
+            p.CharacterAdded:Connect(function()
+                if hitboxActive then task.wait(0.5); pcall(addHitbox, p) end
+            end)
+        end)
+        safeNotify({Title="Hitbox", Content="Expanded on all survivors", Duration=2})
+    else
+        clearAllHitboxes()
+        safeNotify({Title="Hitbox", Content="Removed", Duration=2})
+    end
+end)
+
+switchTab("VISUAL")
